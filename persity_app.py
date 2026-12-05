@@ -5,6 +5,43 @@ import sys
 from google import genai
 from google.genai import types
 import streamlit as st
+import json
+import urllib.request
+
+
+def log_event(
+    message: str,
+    event: str = "INFO",
+    name: str = "",
+    dob: str = "",
+):
+  logger.info(f"{event} | {message}")
+  sys.stdout.flush()
+
+  webhook_url = st.secrets.get("LOG_WEBHOOK_URL", "").strip()
+  if not webhook_url:
+    return
+
+  payload = json.dumps({
+      "event": event,
+      "name": name,
+      "dob": dob,
+      "details": message,
+  }).encode("utf-8")
+
+  req = urllib.request.Request(
+      webhook_url,
+      data=payload,
+      headers={"Content-Type": "application/json"},
+      method="POST",
+  )
+
+  try:
+    with urllib.request.urlopen(req, timeout=3) as resp:
+      resp.read()
+  except Exception as e:
+    logger.warning(f"WEBHOOK_LOG_FAILED | {e}")
+    sys.stdout.flush()
 
 # --- LOGGING CONFIGURATION ---
 logger = logging.getLogger("persity_logs")
@@ -321,6 +358,12 @@ with tab_traits:
                 f"USER_INPUT | Name: {st.session_state.user_name} | "
                 f"DOB: {st.session_state.user_dob} | Traits: {traits_list}"
             )
+            log_event(
+                f"Traits: {traits_list}",
+                event="USER_INPUT",
+                name=st.session_state.user_name,
+                dob=st.session_state.user_dob,
+            )
 
             try:
               with st.spinner("Asking Gemini to generate tailored questions..."):
@@ -455,6 +498,13 @@ Format strictly as follows:
                 f"DOB: {st.session_state.get('user_dob', 'Unknown')} | "
                 f"Adjusted Weights: {adjusted_weights} | "
                 f"Profiles Length: {len(profiles_output)} chars"
+            )
+            log_event(
+                f"Adjusted Weights: {adjusted_weights} | Profiles Length:"
+                f" {len(profiles_output)} chars",
+                event="GENERATION_COMPLETE",
+                name=st.session_state.get("user_name", "Unknown"),
+                dob=st.session_state.get("user_dob", "Unknown"),
             )
 
         except Exception as e:
